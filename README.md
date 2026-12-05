@@ -94,3 +94,7 @@ This provider does not bypass ISP restrictions, repair unavailable CircleFTP fil
 ## Credits
 
 The API integration was based on publicly available CircleFTP-compatible provider implementations and was adapted for Vega's provider interface.
+
+## Movie information
+
+Movie detail pages now expose richer information when CircleFTP returns it, including release year, quality, runtime, description, genres, languages, cast, director, ratings, poster art, and common IMDb/TMDb identifiers. The provider accepts several common API field names and cleans basic HTML formatting from descriptions. Missing fields are omitted rather than shown as empty placeholders.
