@@ -32,7 +32,7 @@ The provider manifest version is increased when provider code changes. If Vega s
 
 The provider currently includes:
 
-- Most Viewed content, sorted by CircleFTP view count when available
+- Most Viewed content from the broader CircleFTP post feed, sorted by view count when available
 - English movies
 - Hindi movies and Hindi serials
 - South Indian movies and dubbed movies
