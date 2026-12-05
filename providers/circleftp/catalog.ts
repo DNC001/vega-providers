@@ -1,5 +1,5 @@
 export const catalog = [
-  { title: "Featured", filter: "80" },
+  { title: "Trending", filter: "80" },
   { title: "English Movies", filter: "6" },
   { title: "English & Foreign TV Series", filter: "9" },
   { title: "Dubbed TV Series", filter: "22" },
