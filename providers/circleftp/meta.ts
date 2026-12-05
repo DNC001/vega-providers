@@ -33,51 +33,6 @@ async function fetchApi(
   throw lastError || new Error("All CircleFTP API endpoints failed");
 }
 
-function firstValue(...values: unknown[]): string {
-  for (const value of values) {
-    if (typeof value === "string" && value.trim()) return value.trim();
-    if (typeof value === "number" && Number.isFinite(value)) return String(value);
-  }
-  return "";
-}
-
-function cleanText(value: unknown): string {
-  if (typeof value !== "string") return "";
-  return value
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&nbsp;/gi, " ")
-    .replace(/&amp;/gi, "&")
-    .replace(/\s+\n/g, "\n")
-    .replace(/\n\s+/g, "\n")
-    .replace(/[ \t]{2,}/g, " ")
-    .trim();
-}
-
-function stringList(...values: unknown[]): string[] {
-  const result: string[] = [];
-  const add = (value: unknown) => {
-    if (Array.isArray(value)) {
-      value.forEach(add);
-      return;
-    }
-    if (typeof value === "string") {
-      value
-        .split(/[,|]/)
-        .map((item) => cleanText(item))
-        .filter(Boolean)
-        .forEach((item) => result.push(item));
-      return;
-    }
-    if (value && typeof value === "object") {
-      const item = value as any;
-      add(item.name || item.title || item.label || item.value);
-    }
-  };
-  values.forEach(add);
-  return Array.from(new Set(result));
-}
-
 function mediaUrl(value: unknown, apiBase: string): string | undefined {
   const raw = typeof value === "string" ? value.trim() : "";
   if (!raw) return undefined;
@@ -93,35 +48,16 @@ function directUrl(value: unknown, apiBase: string): string {
   return raw.startsWith("/") ? `${apiBase}${raw}` : `${apiBase}/${raw}`;
 }
 
-function releaseYear(data: any): string {
-  const raw = firstValue(
-    data?.year,
-    data?.releaseYear,
-    data?.release_date,
-    data?.releaseDate,
-    data?.date
-  );
-  const match = raw.match(/(?:19|20)\d{2}/);
-  return match?.[0] || "";
+function firstValue(...values: unknown[]): string {
+  for (const value of values) {
+    if (typeof value === "string" && value.trim()) return value.trim();
+    if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  }
+  return "";
 }
 
-function buildSynopsis(data: any, year: string, quality: string, runtime: string): string {
-  const description = cleanText(
-    firstValue(
-      data?.description,
-      data?.synopsis,
-      data?.overview,
-      data?.plot,
-      data?.story,
-      data?.summary,
-      data?.metaData
-    )
-  );
-  const details: string[] = [];
-  if (year) details.push(`Release year: ${year}`);
-  if (quality) details.push(`Quality: ${quality}`);
-  if (runtime) details.push(`Runtime: ${runtime}`);
-  return [...details, description].filter(Boolean).join("\n\n");
+function ratingText(value: string): string {
+  return value && /^\d+(?:\.\d+)?$/.test(value) ? `${value}/10` : value;
 }
 
 export const getMeta = async function ({
@@ -132,29 +68,57 @@ export const getMeta = async function ({
   providerContext: ProviderContext;
 }): Promise<Info> {
   try {
-    const { data, base } = await fetchApi(`/api/posts/${encodeURIComponent(link)}`, providerContext);
-    const title = firstValue(data?.name, data?.title, data?.movieName) || "Unknown";
-    const image = mediaUrl(data?.image || data?.imageSm || data?.poster || data?.thumbnail, base) || "";
-    const year = releaseYear(data);
-    const quality = firstValue(data?.quality, data?.videoQuality, data?.resolution);
-    const runtime = firstValue(data?.watchTime, data?.runtime, data?.duration);
-    const tags = stringList(
-      data?.genres,
-      data?.genre,
-      data?.category,
-      data?.categories,
-      data?.language,
-      data?.languages
+    const { data, base } = await fetchApi(
+      `/api/posts/${encodeURIComponent(link)}`,
+      providerContext
     );
-    const cast = stringList(
-      data?.cast,
-      data?.actors,
-      data?.starring,
-      data?.stars,
-      data?.director ? `Director: ${data.director}` : ""
+    const title = data?.name || data?.title || "Unknown";
+    const image = mediaUrl(data?.image || data?.imageSm, base);
+    const year = data?.year
+      ? String(data.year).replace(/\D/g, "").slice(0, 4)
+      : undefined;
+    const quality = data?.quality || "";
+    const runtime = data?.watchTime || "";
+    const metaText = data?.metaData || "";
+
+    const imdbId = firstValue(data?.imdbId, data?.imdb_id);
+    const imdbUrl =
+      firstValue(data?.imdbUrl, data?.imdbURL, data?.imdbLink) ||
+      (imdbId ? `https://www.imdb.com/title/${imdbId}/` : "");
+    const rottenTomatoesRating = ratingText(
+      firstValue(
+        data?.rottenTomatoesRating,
+        data?.rotten_tomatoes_rating,
+        data?.tomatoesRating,
+        data?.tomatoRating,
+        data?.rtRating,
+        data?.rottenTomatoesScore
+      )
     );
-    const rating = firstValue(data?.rating, data?.imdbRating, data?.score, data?.voteAverage);
-    const webUrl = directUrl(data?.webUrl || data?.pageUrl || data?.url, base) || undefined;
+    const rottenTomatoesUrl =
+      firstValue(
+        data?.rottenTomatoesUrl,
+        data?.rottenTomatoesURL,
+        data?.rottenTomatoesLink,
+        data?.rtUrl,
+        data?.rtLink
+      ) ||
+      `https://www.rottentomatoes.com/search?search=${encodeURIComponent(title)}`;
+    const imdbRating = ratingText(
+      firstValue(data?.imdbRating, data?.imdb_rating)
+    );
+    const ratings: string[] = [];
+    if (imdbRating) ratings.push(`IMDb rating: ${imdbRating}`);
+    if (rottenTomatoesRating)
+      ratings.push(`Rotten Tomatoes rating: ${rottenTomatoesRating}`);
+
+    let synopsis = "";
+    if (quality) synopsis += `Quality: ${quality}\n`;
+    if (runtime) synopsis += `Runtime: ${runtime}\n`;
+    if (ratings.length) synopsis += `${ratings.join(" | ")}\n`;
+    if (imdbUrl) synopsis += `IMDb: ${imdbUrl}\n`;
+    if (rottenTomatoesUrl) synopsis += `Rotten Tomatoes: ${rottenTomatoesUrl}\n`;
+    if (metaText) synopsis += metaText;
 
     const seasons = Array.isArray(data?.content) ? data.content : [];
     const isSeries =
@@ -168,10 +132,8 @@ export const getMeta = async function ({
         const directLinks = (Array.isArray(season?.episodes) ? season.episodes : [])
           .map((ep: any, eIdx: number) => ({
             title: ep?.title || ep?.name || `Episode ${eIdx + 1}`,
-            link: directUrl(ep?.link || ep?.url || ep?.file, base),
+            link: directUrl(ep?.link || ep?.url, base),
             type: "series" as const,
-            description: cleanText(ep?.description || ep?.synopsis),
-            image: mediaUrl(ep?.image || ep?.thumbnail, base),
           }))
           .filter((ep: any) => ep.link);
 
@@ -187,36 +149,41 @@ export const getMeta = async function ({
       const rawContent =
         typeof data?.content === "string"
           ? data.content
-          : data?.content?.url || data?.content?.link || data?.content?.file || data?.videoUrl || data?.streamUrl || "";
+          : data?.content?.url || data?.content?.link || "";
       const contentUrl = directUrl(rawContent, base);
       if (contentUrl) {
         linkList.push({
           title: quality || "Play",
-          directLinks: [{ title, link: contentUrl, type: "movie", image }],
+          directLinks: [{ title, link: contentUrl, type: "movie" }],
           quality: quality || undefined,
         });
       }
     }
 
+    const externalLinks = [
+      imdbUrl ? { title: "IMDb", url: imdbUrl } : undefined,
+      rottenTomatoesUrl
+        ? { title: "Rotten Tomatoes", url: rottenTomatoesUrl }
+        : undefined,
+    ].filter(Boolean) as { title: string; url: string }[];
+
     return {
       title,
-      synopsis: buildSynopsis(data, year, quality, runtime),
-      image,
-      poster: image,
-      imdbId: firstValue(data?.imdbId, data?.imdb_id),
-      tmdbId: firstValue(data?.tmdbId, data?.tmdb_id) || undefined,
+      synopsis: synopsis.trim() || (year ? `Release year: ${year}` : ""),
+      image: image || "",
+      imdbId,
       type: isSeries ? "series" : "movie",
-      tags: tags.length ? tags : undefined,
-      cast: cast.length ? cast : undefined,
-      rating: rating || undefined,
-      webUrl,
+      rating: ratings.join(" | ") || undefined,
+      webUrl: imdbUrl || rottenTomatoesUrl || undefined,
+      externalLinks: externalLinks.length ? externalLinks : undefined,
       linkList,
     };
   } catch (e) {
     console.error("CircleFTP getMeta error:", e);
     return {
       title: "Error loading",
-      synopsis: "Failed to fetch metadata from CircleFTP API. Confirm that you are connected to a supported BDIX network.",
+      synopsis:
+        "Failed to fetch metadata from CircleFTP API. Confirm that you are connected to a supported BDIX network.",
       image: "",
       imdbId: "",
       type: "movie",
