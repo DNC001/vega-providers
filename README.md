@@ -97,4 +97,4 @@ The API integration was based on publicly available CircleFTP-compatible provide
 
 ## Movie information
 
-Movie detail pages now expose richer information when CircleFTP returns it, including release year, quality, runtime, description, genres, languages, cast, director, ratings, poster art, and common IMDb/TMDb identifiers. The provider accepts several common API field names and cleans basic HTML formatting from descriptions. Missing fields are omitted rather than shown as empty placeholders.
+Movie details use the simpler CircleFTP metadata format. When available, the provider also exposes the IMDb ID, IMDb rating/link, and Rotten Tomatoes rating/link. If CircleFTP does not provide a Rotten Tomatoes URL, the provider uses a Rotten Tomatoes title-search link.
