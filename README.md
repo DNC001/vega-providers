@@ -32,7 +32,7 @@ The provider manifest version is increased when provider code changes. If Vega s
 
 The provider currently includes:
 
-- Featured content
+- Trending content
 - English movies
 - Hindi movies and Hindi serials
 - South Indian movies and dubbed movies
