@@ -51,17 +51,6 @@ function mapPost(item: any, apiBase: string): Post {
   };
 }
 
-function viewCount(item: any): number {
-  const value =
-    item?.views ??
-    item?.viewCount ??
-    item?.view_count ??
-    item?.totalViews ??
-    item?.watchCount;
-  const count = Number(value);
-  return Number.isFinite(count) ? count : 0;
-}
-
 function extractPosts(data: any): any[] {
   const posts = data?.posts ?? data?.data ?? data;
   return Array.isArray(posts) ? posts : [];
@@ -81,16 +70,12 @@ export const getPosts = async function ({
 }): Promise<Post[]> {
   try {
     const pageNum = Math.max(1, page || 1);
-    const path =
-      filter === "80"
-        ? `/api/posts?page=${pageNum}&order=desc&sortBy=views&limit=100`
-        : `/api/posts?categoryExact=${encodeURIComponent(
-            filter
-          )}&page=${pageNum}&order=desc&limit=24`;
+    const path = `/api/posts?categoryExact=${encodeURIComponent(
+      filter
+    )}&page=${pageNum}&order=desc&limit=24`;
 
     const { data, base } = await fetchApi(path, providerContext, signal);
     const posts = extractPosts(data);
-    if (filter === "80") posts.sort((a, b) => viewCount(b) - viewCount(a));
     return posts.map((item) => mapPost(item, base));
   } catch (e) {
     console.error("CircleFTP getPosts error:", e);
