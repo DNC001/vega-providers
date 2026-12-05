@@ -33,6 +33,51 @@ async function fetchApi(
   throw lastError || new Error("All CircleFTP API endpoints failed");
 }
 
+function firstValue(...values: unknown[]): string {
+  for (const value of values) {
+    if (typeof value === "string" && value.trim()) return value.trim();
+    if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  }
+  return "";
+}
+
+function cleanText(value: unknown): string {
+  if (typeof value !== "string") return "";
+  return value
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/\s+\n/g, "\n")
+    .replace(/\n\s+/g, "\n")
+    .replace(/[ \t]{2,}/g, " ")
+    .trim();
+}
+
+function stringList(...values: unknown[]): string[] {
+  const result: string[] = [];
+  const add = (value: unknown) => {
+    if (Array.isArray(value)) {
+      value.forEach(add);
+      return;
+    }
+    if (typeof value === "string") {
+      value
+        .split(/[,|]/)
+        .map((item) => cleanText(item))
+        .filter(Boolean)
+        .forEach((item) => result.push(item));
+      return;
+    }
+    if (value && typeof value === "object") {
+      const item = value as any;
+      add(item.name || item.title || item.label || item.value);
+    }
+  };
+  values.forEach(add);
+  return Array.from(new Set(result));
+}
+
 function mediaUrl(value: unknown, apiBase: string): string | undefined {
   const raw = typeof value === "string" ? value.trim() : "";
   if (!raw) return undefined;
@@ -48,6 +93,37 @@ function directUrl(value: unknown, apiBase: string): string {
   return raw.startsWith("/") ? `${apiBase}${raw}` : `${apiBase}/${raw}`;
 }
 
+function releaseYear(data: any): string {
+  const raw = firstValue(
+    data?.year,
+    data?.releaseYear,
+    data?.release_date,
+    data?.releaseDate,
+    data?.date
+  );
+  const match = raw.match(/(?:19|20)\d{2}/);
+  return match?.[0] || "";
+}
+
+function buildSynopsis(data: any, year: string, quality: string, runtime: string): string {
+  const description = cleanText(
+    firstValue(
+      data?.description,
+      data?.synopsis,
+      data?.overview,
+      data?.plot,
+      data?.story,
+      data?.summary,
+      data?.metaData
+    )
+  );
+  const details: string[] = [];
+  if (year) details.push(`Release year: ${year}`);
+  if (quality) details.push(`Quality: ${quality}`);
+  if (runtime) details.push(`Runtime: ${runtime}`);
+  return [...details, description].filter(Boolean).join("\n\n");
+}
+
 export const getMeta = async function ({
   link,
   providerContext,
@@ -57,19 +133,28 @@ export const getMeta = async function ({
 }): Promise<Info> {
   try {
     const { data, base } = await fetchApi(`/api/posts/${encodeURIComponent(link)}`, providerContext);
-    const title = data?.name || data?.title || "Unknown";
-    const image = mediaUrl(data?.image || data?.imageSm, base);
-    const year = data?.year
-      ? String(data.year).replace(/\D/g, "").slice(0, 4)
-      : undefined;
-    const quality = data?.quality || "";
-    const runtime = data?.watchTime || "";
-    const metaText = data?.metaData || "";
-
-    let synopsis = "";
-    if (quality) synopsis += `Quality: ${quality}\n`;
-    if (runtime) synopsis += `Runtime: ${runtime}\n`;
-    if (metaText) synopsis += metaText;
+    const title = firstValue(data?.name, data?.title, data?.movieName) || "Unknown";
+    const image = mediaUrl(data?.image || data?.imageSm || data?.poster || data?.thumbnail, base) || "";
+    const year = releaseYear(data);
+    const quality = firstValue(data?.quality, data?.videoQuality, data?.resolution);
+    const runtime = firstValue(data?.watchTime, data?.runtime, data?.duration);
+    const tags = stringList(
+      data?.genres,
+      data?.genre,
+      data?.category,
+      data?.categories,
+      data?.language,
+      data?.languages
+    );
+    const cast = stringList(
+      data?.cast,
+      data?.actors,
+      data?.starring,
+      data?.stars,
+      data?.director ? `Director: ${data.director}` : ""
+    );
+    const rating = firstValue(data?.rating, data?.imdbRating, data?.score, data?.voteAverage);
+    const webUrl = directUrl(data?.webUrl || data?.pageUrl || data?.url, base) || undefined;
 
     const seasons = Array.isArray(data?.content) ? data.content : [];
     const isSeries =
@@ -83,8 +168,10 @@ export const getMeta = async function ({
         const directLinks = (Array.isArray(season?.episodes) ? season.episodes : [])
           .map((ep: any, eIdx: number) => ({
             title: ep?.title || ep?.name || `Episode ${eIdx + 1}`,
-            link: directUrl(ep?.link || ep?.url, base),
+            link: directUrl(ep?.link || ep?.url || ep?.file, base),
             type: "series" as const,
+            description: cleanText(ep?.description || ep?.synopsis),
+            image: mediaUrl(ep?.image || ep?.thumbnail, base),
           }))
           .filter((ep: any) => ep.link);
 
@@ -100,12 +187,12 @@ export const getMeta = async function ({
       const rawContent =
         typeof data?.content === "string"
           ? data.content
-          : data?.content?.url || data?.content?.link || "";
+          : data?.content?.url || data?.content?.link || data?.content?.file || data?.videoUrl || data?.streamUrl || "";
       const contentUrl = directUrl(rawContent, base);
       if (contentUrl) {
         linkList.push({
           title: quality || "Play",
-          directLinks: [{ title, link: contentUrl, type: "movie" }],
+          directLinks: [{ title, link: contentUrl, type: "movie", image }],
           quality: quality || undefined,
         });
       }
@@ -113,10 +200,16 @@ export const getMeta = async function ({
 
     return {
       title,
-      synopsis: synopsis.trim() || (year ? `Release year: ${year}` : ""),
-      image: image || "",
-      imdbId: "",
+      synopsis: buildSynopsis(data, year, quality, runtime),
+      image,
+      poster: image,
+      imdbId: firstValue(data?.imdbId, data?.imdb_id),
+      tmdbId: firstValue(data?.tmdbId, data?.tmdb_id) || undefined,
       type: isSeries ? "series" : "movie",
+      tags: tags.length ? tags : undefined,
+      cast: cast.length ? cast : undefined,
+      rating: rating || undefined,
+      webUrl,
       linkList,
     };
   } catch (e) {
