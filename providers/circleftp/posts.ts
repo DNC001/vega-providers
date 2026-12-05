@@ -81,10 +81,12 @@ export const getPosts = async function ({
 }): Promise<Post[]> {
   try {
     const pageNum = Math.max(1, page || 1);
-    const sort = filter === "80" ? "&sortBy=views" : "";
-    const path = `/api/posts?categoryExact=${encodeURIComponent(
-      filter
-    )}&page=${pageNum}&order=desc${sort}&limit=24`;
+    const path =
+      filter === "80"
+        ? `/api/posts?page=${pageNum}&order=desc&sortBy=views&limit=100`
+        : `/api/posts?categoryExact=${encodeURIComponent(
+            filter
+          )}&page=${pageNum}&order=desc&limit=24`;
 
     const { data, base } = await fetchApi(path, providerContext, signal);
     const posts = extractPosts(data);
