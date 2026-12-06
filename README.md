@@ -6,10 +6,9 @@ A custom provider for the [Vega media app](https://github.com/vega-org/vega-app)
 
 CircleFTP uses private BDIX addresses and is normally reachable only from a Bangladeshi ISP that peers with BDIX, or from the Circle Network itself. If you are outside a supported BDIX network, the provider may install correctly but catalogs, posters, search, metadata, and playback can fail or remain empty.
 
-The provider tries these API endpoints in order:
+The provider uses this API endpoint:
 
 - `http://new.circleftp.net:5000`
-- `http://15.1.1.50:5000`
 
 ## Install in Vega
 
