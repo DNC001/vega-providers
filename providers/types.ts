@@ -75,7 +75,6 @@ export interface Info {
   rating?: string;
   linkList: Link[];
   webUrl?: string;
-  externalLinks?: { title: string; url: string }[];
 }
 // getEpisodeLinks
 export interface EpisodeLink {
