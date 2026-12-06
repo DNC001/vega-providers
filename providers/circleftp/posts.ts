@@ -1,9 +1,6 @@
 import { Post, ProviderContext } from "../types";
 
-const API_BASES = [
-  "http://new.circleftp.net:5000",
-  "http://15.1.1.50:5000",
-];
+const API_BASES = ["http://new.circleftp.net:5000"];
 
 type ApiResult = { data: any; base: string };
 
