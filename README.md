@@ -97,4 +97,4 @@ The API integration was based on publicly available CircleFTP-compatible provide
 
 ## Movie information
 
-Movie details use the simpler CircleFTP metadata format. When available, the provider also exposes the IMDb ID, IMDb rating/link, and Rotten Tomatoes rating/link. If CircleFTP does not provide a Rotten Tomatoes URL, the provider uses a Rotten Tomatoes title-search link.
+Movie details use the simpler CircleFTP metadata format returned by the CircleFTP API.
