@@ -2,6 +2,7 @@
 // Run with: npm run build && npm test
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 
 const require = createRequire(import.meta.url);
@@ -73,4 +74,16 @@ test("getStream detects type and quality", async () => {
   assert.equal(streams[0].type, "mkv");
   assert.equal(streams[0].quality, "1080");
   assert.deepEqual(await getStream({ link: "not-a-url" }), []);
+});
+
+test("bundles carry the manifest version stamp", () => {
+  const manifest = JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url), "utf8"));
+  const { version } = manifest.find((entry) => entry.value === "circleftp");
+  for (const name of ["catalog", "meta", "posts", "stream"]) {
+    const code = readFileSync(new URL(`../dist/circleftp/${name}.js`, import.meta.url), "utf8");
+    assert.ok(
+      code.startsWith(`// @vega-provider circleftp\n// @vega-version ${version}\n`),
+      `${name}.js stamp does not match manifest v${version} - bump, then rebuild`,
+    );
+  }
 });

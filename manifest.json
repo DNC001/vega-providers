@@ -2,7 +2,7 @@
   {
     "display_name": "CircleFTP (BDIX)",
     "value": "circleftp",
-    "version": "1.2.2",
+    "version": "1.2.3",
     "icon": "https://cdn.jsdelivr.net/gh/DNC001/vega-providers@main/circleftp-vega-icon-1.2.1.png",
     "type": "global",
     "disabled": false
