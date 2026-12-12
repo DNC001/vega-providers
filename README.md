@@ -19,7 +19,7 @@ npm install
 npm run typecheck   # TypeScript check of providers/
 npm run build       # bundle providers/ into dist/ (commit the result)
 npm test            # smoke tests against the built bundles
-npm run bump -- 1.2.2   # bump version in package.json + manifest.json + icon name
+npm run bump -- patch   # bump version (required with EVERY change, see below)
 ```
 
 ## DMCA and Copyright Notice
@@ -29,3 +29,9 @@ This repository contains provider code that functions similarly to a web browser
 Content accessed through this provider is supplied by third-party websites or file hosts and is outside the control of this repository. Copyright owners who believe that material available from a third-party service infringes their rights should send a properly supported notice to the relevant website, file host, or network operator that hosts or controls that material. If you believe that material in this GitHub repository itself infringes your rights, please use GitHub's copyright/DMCA reporting process or contact the repository owner with the specific file, rights information, and requested action.
 
 This notice is informational and is not legal advice. Nothing in this section is intended to waive any rights, remedies, or defenses available under applicable law.
+
+**Version rule:** every change to this repo must ship with a version bump
+(`npm run bump -- patch`, or `minor`/`major` for bigger changes), so Vega
+clients pick the update up. The bump keeps `package.json`,
+`package-lock.json`, and `manifest.json` in sync. Add `--icon` only when the
+icon image itself changed.
