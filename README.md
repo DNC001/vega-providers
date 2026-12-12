@@ -2,9 +2,25 @@
 
 A custom provider for the [Vega media app](https://github.com/vega-org/vega-app) that browses and plays content from CircleFTP / Circle Network.
 
+## Install
+
+In the Vega app, open **Settings → Provider Manager → Available Providers**, tap **+**, and enter the GitHub username `DNC001`. Then install **CircleFTP (BDIX)**.
+
+Note: CircleFTP is a BDIX service, so the provider only works on a supported Bangladeshi ISP network.
+
 ## API Endpoint
 
 - `http://new.circleftp.net:5000`
+
+## Development
+
+```sh
+npm install
+npm run typecheck   # TypeScript check of providers/
+npm run build       # bundle providers/ into dist/ (commit the result)
+npm test            # smoke tests against the built bundles
+npm run bump -- 1.2.2   # bump version in package.json + manifest.json + icon name
+```
 
 ## DMCA and Copyright Notice
 

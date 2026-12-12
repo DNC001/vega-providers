@@ -4,7 +4,10 @@
   "description": "CircleFTP (BDIX) provider for Vega media app",
   "private": true,
   "scripts": {
-    "build": "node build.mjs"
+    "build": "node build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test tests/provider.test.mjs",
+    "bump": "node scripts/bump-version.mjs"
   },
   "keywords": [
     "vega",
@@ -14,6 +17,9 @@
   ],
   "license": "MIT",
   "devDependencies": {
-    "esbuild": "^0.28.2"
+    "axios": "^1.22.0",
+    "cheerio": "^1.2.0",
+    "esbuild": "^0.28.2",
+    "typescript": "^5.9.3"
   }
 }
