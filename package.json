@@ -1,11 +1,19 @@
 {
   "name": "circleftp-vega-provider",
-  "version": "1.0.3",
+  "version": "1.2.1",
   "description": "CircleFTP (BDIX) provider for Vega media app",
   "private": true,
   "scripts": {
     "build": "node build.mjs"
   },
-  "keywords": ["vega", "provider", "circleftp", "bdix"],
-  "license": "MIT"
+  "keywords": [
+    "vega",
+    "provider",
+    "circleftp",
+    "bdix"
+  ],
+  "license": "MIT",
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
 }
