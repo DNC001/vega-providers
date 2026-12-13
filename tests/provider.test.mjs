@@ -30,7 +30,7 @@ test("getPosts maps API items to posts", async () => {
     posts: [{ id: 42, name: "Example Movie", image: "poster.jpg" }],
   });
   const posts = await getPosts({
-    filter: "80",
+    filter: "6",
     page: 1,
     providerValue: "circleftp",
     signal: undefined,
@@ -40,6 +40,84 @@ test("getPosts maps API items to posts", async () => {
   assert.equal(posts[0].title, "Example Movie");
   assert.equal(posts[0].link, "42");
   assert.match(posts[0].image, /\/uploads\/poster\.jpg$/);
+});
+
+// Latest (filter "80") is CircleFTP's mixed feed with games/apps/courses,
+// so the provider must never query it: it merges the video categories
+// from the catalog instead, deduplicated and newest first.
+test("getPosts Latest merges video categories, never the mixed feed", async () => {
+  const requested = [];
+  const byCategory = {
+    6: [
+      { id: 10, name: "Older Movie", image: "a.jpg", createdAt: "2026-12-10T00:00:00Z" },
+      { id: 11, name: "Shared Title", image: "b.jpg", createdAt: "2026-12-12T00:00:00Z" },
+    ],
+    15: [
+      { id: 11, name: "Shared Title", image: "b.jpg", createdAt: "2026-12-12T00:00:00Z" },
+      { id: 12, name: "Newest Show", image: "c.jpg", createdAt: "2026-12-13T00:00:00Z" },
+    ],
+  };
+  const providerContext = {
+    axios: {
+      get: async (url) => {
+        requested.push(url);
+        const category = new URL(url).searchParams.get("categoryExact");
+        return { data: { posts: byCategory[category] ?? [] } };
+      },
+    },
+  };
+  const posts = await getPosts({
+    filter: "80",
+    page: 1,
+    providerValue: "circleftp",
+    signal: undefined,
+    providerContext,
+  });
+  assert.ok(requested.length > 1, "Latest should query each video category");
+  assert.ok(
+    requested.every((url) => !url.includes("categoryExact=80")),
+    "Latest must not query the mixed feed (categoryExact=80)",
+  );
+  assert.deepEqual(
+    posts.map((post) => post.title),
+    ["Newest Show", "Shared Title", "Older Movie"],
+  );
+});
+
+test("getSearchPosts searches only inside video categories", async () => {
+  const requested = [];
+  const providerContext = {
+    axios: {
+      get: async (url) => {
+        requested.push(url);
+        const params = new URL(url).searchParams;
+        const posts =
+          params.get("categoryExact") === "6"
+            ? [{ id: 7, name: "Found Movie", image: "m.jpg" }]
+            : [];
+        return { data: { posts } };
+      },
+    },
+  };
+  const posts = await getSearchPosts({
+    searchQuery: "Found",
+    page: 1,
+    providerValue: "circleftp",
+    signal: undefined,
+    providerContext,
+  });
+  assert.ok(requested.length > 1, "Search should query each video category");
+  assert.ok(
+    requested.every((url) => {
+      const params = new URL(url).searchParams;
+      return params.get("searchTerm") === "Found" && params.has("categoryExact");
+    }),
+    "every search request must be scoped to a video category",
+  );
+  assert.deepEqual(
+    posts.map((post) => post.title),
+    ["Found Movie"],
+  );
 });
 
 test("getSearchPosts returns [] for an empty query", async () => {
