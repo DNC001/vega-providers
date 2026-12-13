@@ -84,18 +84,39 @@ test("getPosts Latest merges video categories, never the mixed feed", async () =
   );
 });
 
-test("getSearchPosts searches only inside video categories", async () => {
+// searchTerm + categoryExact returns nothing from the API (v1.2.4 bug),
+// so Search runs a plain search and drops non-video posts by checking
+// each result's metadata: known non-video types and archive/installer
+// content go, playable videos and inconclusive results stay.
+test("getSearchPosts plain-searches and drops non-video results", async () => {
   const requested = [];
+  const searchItems = [
+    { id: 1, name: "Found Movie", image: "m.jpg" },
+    { id: 2, name: "Found Game", image: "g.jpg" },
+    { id: 3, name: "[Udemy]-only Course", image: "c.jpg" },
+    { id: 4, name: "Found Series", image: "s.jpg" },
+    { id: 5, name: "Mystery Post", image: "x.jpg" },
+  ];
+  const metaById = {
+    1: { type: "singleVideo", content: "http://example.test/movie.mkv" },
+    2: { type: "game", content: "http://example.test/game.zip" },
+    4: {
+      type: "series",
+      content: [{ seasonName: "Season 1", episodes: [{ link: "http://example.test/ep1.mp4" }] }],
+    },
+    // 5 has no metadata entry: the check fails and the result is kept.
+  };
   const providerContext = {
     axios: {
       get: async (url) => {
         requested.push(url);
-        const params = new URL(url).searchParams;
-        const posts =
-          params.get("categoryExact") === "6"
-            ? [{ id: 7, name: "Found Movie", image: "m.jpg" }]
-            : [];
-        return { data: { posts } };
+        const parsed = new URL(url);
+        if (parsed.searchParams.has("searchTerm")) {
+          return { data: { posts: searchItems } };
+        }
+        const id = parsed.pathname.split("/").pop();
+        if (metaById[id]) return { data: metaById[id] };
+        throw new Error("not found");
       },
     },
   };
@@ -106,17 +127,15 @@ test("getSearchPosts searches only inside video categories", async () => {
     signal: undefined,
     providerContext,
   });
-  assert.ok(requested.length > 1, "Search should query each video category");
+  const searchRequests = requested.filter((url) => url.includes("searchTerm="));
+  assert.equal(searchRequests.length, 1, "Search should be one plain search");
   assert.ok(
-    requested.every((url) => {
-      const params = new URL(url).searchParams;
-      return params.get("searchTerm") === "Found" && params.has("categoryExact");
-    }),
-    "every search request must be scoped to a video category",
+    !searchRequests[0].includes("categoryExact"),
+    "searchTerm must not be combined with categoryExact (returns empty)",
   );
   assert.deepEqual(
     posts.map((post) => post.title),
-    ["Found Movie"],
+    ["Found Movie", "Found Series", "Mystery Post"],
   );
 });
 
