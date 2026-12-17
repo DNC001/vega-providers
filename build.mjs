@@ -23,8 +23,10 @@ if (providers.length === 0) {
 }
 
 for (const provider of providers) {
+  // Files starting with "_" are shared helpers (e.g. _api.ts): they are
+  // bundled into the entry points importing them, not built standalone.
   const entryPoints = readdirSync(join(providersDir, provider))
-    .filter((file) => file.endsWith(".ts"))
+    .filter((file) => file.endsWith(".ts") && !file.startsWith("_"))
     .sort()
     .map((file) => join(providersDir, provider, file));
 

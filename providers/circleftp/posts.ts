@@ -1,6 +1,5 @@
 import { Post, ProviderContext } from "../types";
-
-const API_BASES = ["http://new.circleftp.net:5000"];
+import { fetchApi, mediaUrl } from "./_api";
 
 // The "Latest" catalog row uses filter "80", which is CircleFTP's mixed
 // feed: movies and series arrive together with games, apps and courses.
@@ -31,45 +30,6 @@ const VIDEO_CATEGORY_FILTERS = [
   "85", // Documentary
   "15", // WWE
 ];
-
-type ApiResult = { data: any; base: string };
-
-async function fetchApi(
-  path: string,
-  providerContext: ProviderContext,
-  signal?: AbortSignal,
-  timeout = 12000
-): Promise<ApiResult> {
-  const { axios } = providerContext;
-  let lastError: any;
-
-  for (const base of API_BASES) {
-    try {
-      const url = `${base}${path.startsWith("/") ? path : `/${path}`}`;
-      const res = await axios.get(url, {
-        signal,
-        timeout,
-        headers: {
-          "User-Agent":
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
-          Accept: "application/json",
-        },
-      });
-      if (res?.data) return { data: res.data, base };
-    } catch (e) {
-      lastError = e;
-    }
-  }
-  throw lastError || new Error("All CircleFTP API endpoints failed");
-}
-
-function mediaUrl(value: unknown, apiBase: string): string | undefined {
-  const raw = typeof value === "string" ? value.trim() : "";
-  if (!raw) return undefined;
-  if (/^https?:\/\//i.test(raw)) return raw;
-  if (raw.startsWith("/")) return `${apiBase}${raw}`;
-  return `${apiBase}/uploads/${raw}`;
-}
 
 function mapPost(item: any, apiBase: string): Post {
   return {

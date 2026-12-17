@@ -14,14 +14,42 @@ function streamType(link: string): string {
   return "mp4";
 }
 
+// Quality must appear as its own token, not as digits buried inside an
+// id or hash: "movie.720p.mkv", "/720p/movie.mkv", "1920x1080" and
+// "movie-4K.mkv" count, but "id720123.mkv" or "abc720def.mkv" do not.
+// The query string is ignored so tokens in ids/signatures cannot match.
 function qualityFromLink(link: string): string | undefined {
-  const lower = link.toLowerCase();
-  if (lower.includes("2160") || lower.includes("4k")) return "2160";
-  if (lower.includes("1440")) return "1440";
-  if (lower.includes("1080")) return "1080";
-  if (lower.includes("720")) return "720";
-  if (lower.includes("480")) return "480";
-  if (lower.includes("360")) return "360";
+  let path = link.split("?")[0].split("#")[0].toLowerCase();
+  try {
+    path = decodeURIComponent(path);
+  } catch {
+    // Keep the raw path if it is not valid percent-encoding.
+  }
+
+  const resolutions: [RegExp, string][] = [
+    [/(^|[^0-9])3840x2160(?![0-9])/, "2160"],
+    [/(^|[^0-9])2560x1440(?![0-9])/, "1440"],
+    [/(^|[^0-9])1920x1080(?![0-9])/, "1080"],
+    [/(^|[^0-9])1280x720(?![0-9])/, "720"],
+    [/(^|[^0-9])854x480(?![0-9])/, "480"],
+    [/(^|[^0-9])640x360(?![0-9])/, "360"],
+  ];
+  for (const [pattern, quality] of resolutions) {
+    if (pattern.test(path)) return quality;
+  }
+
+  // "720p" style, or a bare number delimited by non-alphanumerics.
+  const token = (value: string) =>
+    new RegExp(
+      `${value}p(?![0-9a-z])|(^|[^0-9a-z])${value}([^0-9a-z]|$)`
+    );
+  if (token("2160").test(path) || /4k(?![0-9a-z])/.test(path))
+    return "2160";
+  if (token("1440").test(path)) return "1440";
+  if (token("1080").test(path)) return "1080";
+  if (token("720").test(path)) return "720";
+  if (token("480").test(path)) return "480";
+  if (token("360").test(path)) return "360";
   return undefined;
 }
 

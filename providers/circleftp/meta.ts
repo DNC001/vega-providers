@@ -1,42 +1,5 @@
 import { Info, ProviderContext, Link } from "../types";
-
-const API_BASES = ["http://new.circleftp.net:5000"];
-
-type ApiResult = { data: any; base: string };
-
-async function fetchApi(
-  path: string,
-  providerContext: ProviderContext
-): Promise<ApiResult> {
-  const { axios } = providerContext;
-  let lastError: any;
-
-  for (const base of API_BASES) {
-    try {
-      const url = `${base}${path.startsWith("/") ? path : `/${path}`}`;
-      const res = await axios.get(url, {
-        timeout: 15000,
-        headers: {
-          "User-Agent":
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
-          Accept: "application/json",
-        },
-      });
-      if (res?.data) return { data: res.data, base };
-    } catch (e) {
-      lastError = e;
-    }
-  }
-  throw lastError || new Error("All CircleFTP API endpoints failed");
-}
-
-function mediaUrl(value: unknown, apiBase: string): string | undefined {
-  const raw = typeof value === "string" ? value.trim() : "";
-  if (!raw) return undefined;
-  if (/^https?:\/\//i.test(raw)) return raw;
-  if (raw.startsWith("/")) return `${apiBase}${raw}`;
-  return `${apiBase}/uploads/${raw}`;
-}
+import { fetchApi, mediaUrl } from "./_api";
 
 function directUrl(value: unknown, apiBase: string): string {
   const raw = typeof value === "string" ? value.trim() : "";
@@ -47,13 +10,19 @@ function directUrl(value: unknown, apiBase: string): string {
 
 export const getMeta = async function ({
   link,
+  signal,
   providerContext,
 }: {
   link: string;
+  signal?: AbortSignal;
   providerContext: ProviderContext;
 }): Promise<Info> {
   try {
-    const { data, base } = await fetchApi(`/api/posts/${encodeURIComponent(link)}`, providerContext);
+    const { data, base } = await fetchApi(
+      `/api/posts/${encodeURIComponent(link)}`,
+      providerContext,
+      signal
+    );
     const title = data?.name || data?.title || "Unknown";
     const image = mediaUrl(data?.image || data?.imageSm, base);
     const year = data?.year

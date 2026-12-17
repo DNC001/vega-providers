@@ -184,3 +184,42 @@ test("bundles carry the manifest version stamp", () => {
     );
   }
 });
+
+test("getStream quality ignores digits buried in ids", async () => {
+  const qualityOf = async (link) => (await getStream({ link }))[0]?.quality;
+  assert.equal(await qualityOf("http://example.test/id720123/movie.mkv"), undefined);
+  assert.equal(await qualityOf("http://example.test/abc720def.mkv"), undefined);
+  assert.equal(await qualityOf("http://example.test/movie.mkv?token=1080abc"), undefined);
+  assert.equal(await qualityOf("http://example.test/movie.720p.mkv"), "720");
+  assert.equal(await qualityOf("http://example.test/720p/movie.mkv"), "720");
+  assert.equal(await qualityOf("http://example.test/movie-1920x1080.mkv"), "1080");
+  assert.equal(await qualityOf("http://example.test/movie-4K.mkv"), "2160");
+  assert.equal(await qualityOf("http://example.test/movie.480.mkv"), "480");
+});
+
+test("getMeta forwards the abort signal and shared timeout", async () => {
+  const seen = [];
+  const providerContext = {
+    axios: {
+      get: async (url, config) => {
+        seen.push(config);
+        return {
+          data: {
+            name: "Example Movie",
+            type: "singleVideo",
+            content: "http://example.test/movie.mkv",
+          },
+        };
+      },
+    },
+  };
+  const controller = new AbortController();
+  const meta = await getMeta({
+    link: "42",
+    signal: controller.signal,
+    providerContext,
+  });
+  assert.equal(meta.title, "Example Movie");
+  assert.equal(seen[0].signal, controller.signal);
+  assert.equal(seen[0].timeout, 12000);
+});
