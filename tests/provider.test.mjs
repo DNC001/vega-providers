@@ -223,3 +223,212 @@ test("getMeta forwards the abort signal and shared timeout", async () => {
   assert.equal(seen[0].signal, controller.signal);
   assert.equal(seen[0].timeout, 12000);
 });
+
+// v1.2.7: Search metadata checks run with a concurrency cap (max 6)
+// instead of all at once, and results keep their original order.
+test("getSearchPosts caps metadata-check concurrency and keeps order", async () => {
+  const items = Array.from({ length: 12 }, (_, i) => ({
+    id: i + 1,
+    name: `Movie ${i + 1}`,
+    image: "m.jpg",
+  }));
+  let active = 0;
+  let maxActive = 0;
+  const providerContext = {
+    axios: {
+      get: async (url) => {
+        if (new URL(url).searchParams.has("searchTerm")) {
+          return { data: { posts: items } };
+        }
+        active++;
+        maxActive = Math.max(maxActive, active);
+        await new Promise((resolve) => setTimeout(resolve, 15));
+        active--;
+        return {
+          data: { type: "singleVideo", content: "http://example.test/m.mkv" },
+        };
+      },
+    },
+  };
+  const posts = await getSearchPosts({
+    searchQuery: "Movie",
+    page: 1,
+    providerValue: "circleftp",
+    signal: undefined,
+    providerContext,
+  });
+  assert.ok(maxActive <= 6, `expected at most 6 concurrent checks, saw ${maxActive}`);
+  assert.ok(maxActive > 1, "checks should still run in parallel");
+  assert.deepEqual(
+    posts.map((post) => post.title),
+    items.map((item) => item.name),
+  );
+});
+
+// v1.2.7: duplicates and posts with an empty link (nothing for Vega to
+// open) are dropped from category lists and Search results.
+test("getPosts and getSearchPosts drop duplicates and empty links", async () => {
+  const messy = [
+    { id: 1, name: "One", image: "a.jpg" },
+    { id: 1, name: "One Again", image: "a.jpg" },
+    { name: "No Id", image: "b.jpg" },
+    { id: "", name: "Empty Id", image: "c.jpg" },
+    { id: 2, name: "Two", image: "d.jpg" },
+  ];
+  const categoryPosts = await getPosts({
+    filter: "6",
+    page: 1,
+    providerValue: "circleftp",
+    signal: undefined,
+    providerContext: contextWith({ posts: messy }),
+  });
+  assert.deepEqual(
+    categoryPosts.map((post) => post.title),
+    ["One", "Two"],
+  );
+
+  const providerContext = {
+    axios: {
+      get: async (url) => {
+        if (new URL(url).searchParams.has("searchTerm")) {
+          return { data: { posts: messy } };
+        }
+        return {
+          data: { type: "singleVideo", content: "http://example.test/m.mkv" },
+        };
+      },
+    },
+  };
+  const searchPosts = await getSearchPosts({
+    searchQuery: "One",
+    page: 1,
+    providerValue: "circleftp",
+    signal: undefined,
+    providerContext,
+  });
+  assert.deepEqual(
+    searchPosts.map((post) => post.title),
+    ["One", "Two"],
+  );
+});
+
+// v1.2.7: a cancellation by Vega propagates instead of being swallowed
+// into [] / "Error loading" / a kept Search result.
+test("abort errors propagate from getMeta, getPosts and getSearchPosts", async () => {
+  const canceled = Object.assign(new Error("canceled"), {
+    name: "CanceledError",
+    code: "ERR_CANCELED",
+  });
+  const abortingContext = {
+    axios: {
+      get: async () => {
+        throw canceled;
+      },
+    },
+  };
+  await assert.rejects(
+    getMeta({ link: "42", providerContext: abortingContext }),
+    /canceled/,
+  );
+  await assert.rejects(
+    getPosts({
+      filter: "6",
+      page: 1,
+      providerValue: "circleftp",
+      signal: undefined,
+      providerContext: abortingContext,
+    }),
+    /canceled/,
+  );
+  await assert.rejects(
+    getSearchPosts({
+      searchQuery: "Movie",
+      page: 1,
+      providerValue: "circleftp",
+      signal: undefined,
+      providerContext: abortingContext,
+    }),
+    /canceled/,
+  );
+
+  // Cancellation during a Search metadata check must also propagate,
+  // not keep the result.
+  const abortDuringCheck = {
+    axios: {
+      get: async (url) => {
+        if (new URL(url).searchParams.has("searchTerm")) {
+          return { data: { posts: [{ id: 1, name: "Movie", image: "m.jpg" }] } };
+        }
+        throw Object.assign(new Error("aborted"), { name: "AbortError" });
+      },
+    },
+  };
+  await assert.rejects(
+    getSearchPosts({
+      searchQuery: "Movie",
+      page: 1,
+      providerValue: "circleftp",
+      signal: undefined,
+      providerContext: abortDuringCheck,
+    }),
+    /aborted/,
+  );
+});
+
+// v1.2.7: protocol-relative URLs ("//host/path") get the http scheme
+// instead of the API base prefixed onto the host.
+test("protocol-relative image and content URLs resolve with http", async () => {
+  const posts = await getPosts({
+    filter: "6",
+    page: 1,
+    providerValue: "circleftp",
+    signal: undefined,
+    providerContext: contextWith({
+      posts: [{ id: 1, name: "One", image: "//cdn.example.test/poster.jpg" }],
+    }),
+  });
+  assert.equal(posts[0].image, "http://cdn.example.test/poster.jpg");
+
+  const meta = await getMeta({
+    link: "42",
+    providerContext: contextWith({
+      name: "Example Movie",
+      image: "//cdn.example.test/poster.jpg",
+      type: "singleVideo",
+      content: "//cdn.example.test/movie.mkv",
+    }),
+  });
+  assert.equal(meta.image, "http://cdn.example.test/poster.jpg");
+  assert.equal(
+    meta.linkList[0].directLinks[0].link,
+    "http://cdn.example.test/movie.mkv",
+  );
+});
+
+// v1.2.7: Latest's category list is derived from catalog.ts, so it
+// queries exactly the catalog filters except "80" (Latest itself).
+test("Latest queries exactly the catalog categories except Latest", async () => {
+  const requested = [];
+  const providerContext = {
+    axios: {
+      get: async (url) => {
+        requested.push(new URL(url).searchParams.get("categoryExact"));
+        return { data: { posts: [] } };
+      },
+    },
+  };
+  await getPosts({
+    filter: "80",
+    page: 1,
+    providerValue: "circleftp",
+    signal: undefined,
+    providerContext,
+  });
+  assert.deepEqual(
+    [...requested].sort(),
+    catalog
+      .map((entry) => entry.filter)
+      .filter((filter) => filter !== "80")
+      .sort(),
+  );
+});

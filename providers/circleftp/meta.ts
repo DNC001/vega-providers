@@ -1,10 +1,13 @@
 import { Info, ProviderContext, Link } from "../types";
-import { fetchApi, mediaUrl } from "./_api";
+import { fetchApi, isAbortError, mediaUrl } from "./_api";
 
 function directUrl(value: unknown, apiBase: string): string {
   const raw = typeof value === "string" ? value.trim() : "";
   if (!raw) return "";
   if (/^https?:\/\//i.test(raw)) return raw;
+  // Protocol-relative ("//host/path"): pin http (the API base scheme)
+  // instead of prefixing the API base onto the host.
+  if (raw.startsWith("//")) return `http:${raw}`;
   return raw.startsWith("/") ? `${apiBase}${raw}` : `${apiBase}/${raw}`;
 }
 
@@ -86,6 +89,8 @@ export const getMeta = async function ({
       linkList,
     };
   } catch (e) {
+    // Vega cancelled: propagate instead of showing "Error loading".
+    if (isAbortError(e, signal)) throw e;
     console.error("CircleFTP getMeta error:", e);
     return {
       title: "Error loading",

@@ -1,35 +1,26 @@
 import { Post, ProviderContext } from "../types";
-import { fetchApi, mediaUrl } from "./_api";
+import { fetchApi, isAbortError, mediaUrl } from "./_api";
+import { catalog } from "./catalog";
 
 // The "Latest" catalog row uses filter "80", which is CircleFTP's mixed
 // feed: movies and series arrive together with games, apps and courses.
 // To keep Latest video-only, never query that mixed feed. Instead query
 // each video category from catalog.ts on its own and merge the results.
-// Keep this list in sync with catalog.ts: every catalog filter except
-// "80" (Latest) belongs here.
+// The category list is derived from catalog.ts (every filter except
+// "80" Latest) so the two can never drift apart.
 //
 // Search cannot do the same: combining searchTerm with categoryExact
 // returns no results at all (confirmed in the app, v1.2.4), so Search
 // runs a plain search and then drops non-video posts one by one using
 // each post's metadata (see isVideoPost below).
 const LATEST_FILTER = "80";
-const VIDEO_CATEGORY_FILTERS = [
-  "6", // English Movies
-  "9", // English & Foreign TV Series
-  "22", // Dubbed TV Series
-  "2", // Hindi Movies
-  "5", // Hindi TV Serials
-  "238", // Indian TV Show
-  "7", // Hindi Dubbed Movies
-  "8", // Foreign Language Movies
-  "3", // South Indian Dubbed Movies
-  "4", // South Indian Movies
-  "1", // Animation Movies
-  "20", // Animation Dubbed Movies
-  "21", // Anime Series
-  "85", // Documentary
-  "15", // WWE
-];
+const VIDEO_CATEGORY_FILTERS = catalog
+  .map((entry) => entry.filter)
+  .filter((filter) => filter !== LATEST_FILTER);
+
+// Cap on simultaneous per-result metadata checks in Search, so a full
+// page of results does not fire 30 API calls at once.
+const SEARCH_CHECK_CONCURRENCY = 6;
 
 function mapPost(item: any, apiBase: string): Post {
   return {
@@ -42,6 +33,55 @@ function mapPost(item: any, apiBase: string): Post {
 function extractPosts(data: any): any[] {
   const posts = data?.posts ?? data?.data ?? data;
   return Array.isArray(posts) ? posts : [];
+}
+
+// Drop posts Vega cannot open (empty link) and duplicates, keeping the
+// first occurrence and the original order.
+function dedupePosts(posts: Post[]): Post[] {
+  const seen = new Set<string>();
+  return posts.filter((post) => {
+    if (!post.link) return false;
+    const key = post.link || `${post.title}|${post.image}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+// Same cleanup for raw API items, before Search spends a metadata
+// check on each one.
+function dedupeItems(items: any[], apiBase: string): any[] {
+  const seen = new Set<string>();
+  return items.filter((item) => {
+    const post = mapPost(item, apiBase);
+    if (!post.link) return false;
+    const key = post.link || `${post.title}|${post.image}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+// Run an async check over items with a concurrency cap, preserving
+// result order. A rejection (e.g. Vega cancelling) propagates.
+async function mapWithConcurrency<T, R>(
+  items: T[],
+  limit: number,
+  task: (item: T, index: number) => Promise<R>
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const workers = Array.from(
+    { length: Math.min(limit, items.length) },
+    async () => {
+      while (next < items.length) {
+        const index = next++;
+        results[index] = await task(items[index], index);
+      }
+    }
+  );
+  await Promise.all(workers);
+  return results;
 }
 
 // Newest-first score for merging category results, when the API gives us
@@ -83,6 +123,7 @@ function mergeCategoryPosts(
   const seen = new Set<string>();
   const unique = interleaved.filter(({ item, base }) => {
     const post = mapPost(item, base);
+    if (!post.link) return false;
     const key = post.link || `${post.title}|${post.image}`;
     if (seen.has(key)) return false;
     seen.add(key);
@@ -114,7 +155,14 @@ async function fetchCategoryPosts(
       return { items: extractPosts(data), base };
     })
   );
-  // One failing category should not blank the whole row.
+  // One failing category should not blank the whole row, but a
+  // cancellation by Vega must propagate instead of returning partials.
+  for (const result of settled) {
+    if (result.status === "rejected" && isAbortError(result.reason, signal)) {
+      throw result.reason;
+    }
+  }
+  if (signal?.aborted) throw new Error("Request aborted");
   return settled
     .filter(
       (result): result is PromiseFulfilledResult<{ items: any[]; base: string }> =>
@@ -201,7 +249,9 @@ async function isVideoPost(
     // No evidence either way: keep it rather than blanking Search.
     return true;
   } catch (e) {
-    // Metadata check failed; keep the result instead of hiding it.
+    // Vega cancelled: propagate. Any other metadata failure keeps the
+    // result instead of hiding it.
+    if (isAbortError(e, signal)) throw e;
     return true;
   }
 }
@@ -240,8 +290,9 @@ export const getPosts = async function ({
 
     const { data, base } = await fetchApi(path, providerContext, signal);
     const posts = extractPosts(data);
-    return posts.map((item) => mapPost(item, base));
+    return dedupePosts(posts.map((item) => mapPost(item, base)));
   } catch (e) {
+    if (isAbortError(e, signal)) throw e;
     console.error("CircleFTP getPosts error:", e);
     return [];
   }
@@ -272,14 +323,19 @@ export const getSearchPosts = async function ({
     )}&order=desc&page=${pageNum}&limit=30`;
 
     const { data, base } = await fetchApi(path, providerContext, signal);
-    const items = extractPosts(data);
-    const checks = await Promise.all(
-      items.map((item) => isVideoPost(item, providerContext, signal))
+    // Dedupe/drop unopenable results first so no metadata check is
+    // wasted on them, then check with a concurrency cap.
+    const items = dedupeItems(extractPosts(data), base);
+    const checks = await mapWithConcurrency(
+      items,
+      SEARCH_CHECK_CONCURRENCY,
+      (item) => isVideoPost(item, providerContext, signal)
     );
     return items
       .filter((_, index) => checks[index])
       .map((item) => mapPost(item, base));
   } catch (e) {
+    if (isAbortError(e, signal)) throw e;
     console.error("CircleFTP getSearchPosts error:", e);
     return [];
   }

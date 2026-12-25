@@ -12,7 +12,10 @@ export const API_TIMEOUT_MS = 12000;
 
 export type ApiResult = { data: any; base: string };
 
-function isAbortError(error: any, signal?: AbortSignal): boolean {
+// True when Vega cancelled the request (as opposed to a real API
+// failure). Callers rethrow these instead of swallowing them into an
+// empty list / error placeholder, so a cancelled screen stays cancelled.
+export function isAbortError(error: any, signal?: AbortSignal): boolean {
   return (
     Boolean(signal?.aborted) ||
     error?.name === "AbortError" ||
@@ -60,6 +63,9 @@ export function mediaUrl(
   const raw = typeof value === "string" ? value.trim() : "";
   if (!raw) return undefined;
   if (/^https?:\/\//i.test(raw)) return raw;
+  // Protocol-relative ("//host/path"): the API base is http, so pin
+  // that scheme instead of prefixing the API base onto the host.
+  if (raw.startsWith("//")) return `http:${raw}`;
   if (raw.startsWith("/")) return `${apiBase}${raw}`;
   return `${apiBase}/uploads/${raw}`;
 }
