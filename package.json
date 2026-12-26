@@ -1,6 +1,6 @@
 {
   "name": "circleftp-vega-provider",
-  "version": "1.2.7",
+  "version": "1.2.8",
   "description": "CircleFTP (BDIX) provider for Vega media app",
   "private": true,
   "scripts": {
