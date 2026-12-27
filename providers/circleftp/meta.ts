@@ -1,5 +1,11 @@
 import { Info, ProviderContext, Link } from "../types";
-import { fetchApi, isAbortError, mediaUrl } from "./_api";
+import {
+  extractImdbId,
+  extractRating,
+  fetchApi,
+  isAbortError,
+  mediaUrl,
+} from "./_api";
 
 function directUrl(value: unknown, apiBase: string): string {
   const raw = typeof value === "string" ? value.trim() : "";
@@ -80,12 +86,14 @@ export const getMeta = async function ({
       }
     }
 
+    const rating = extractRating(data);
     return {
       title,
       synopsis: synopsis.trim() || (year ? `Release year: ${year}` : ""),
       image: image || "",
-      imdbId: "",
+      imdbId: extractImdbId(data),
       type: isSeries ? "series" : "movie",
+      ...(rating ? { rating } : {}),
       linkList,
     };
   } catch (e) {

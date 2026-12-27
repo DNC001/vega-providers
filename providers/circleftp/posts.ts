@@ -1,5 +1,5 @@
 import { Post, ProviderContext } from "../types";
-import { fetchApi, isAbortError, mediaUrl } from "./_api";
+import { extractRating, fetchApi, isAbortError, mediaUrl } from "./_api";
 import { catalog } from "./catalog";
 
 // The "Latest" catalog row uses filter "80", which is CircleFTP's mixed
@@ -12,7 +12,7 @@ import { catalog } from "./catalog";
 // Search cannot do the same: combining searchTerm with categoryExact
 // returns no results at all (confirmed in the app, v1.2.4), so Search
 // runs a plain search and then drops non-video posts one by one using
-// each post's metadata (see isVideoPost below).
+// each post's metadata (see checkVideoPost below).
 const LATEST_FILTER = "80";
 const VIDEO_CATEGORY_FILTERS = catalog
   .map((entry) => entry.filter)
@@ -22,11 +22,16 @@ const VIDEO_CATEGORY_FILTERS = catalog
 // page of results does not fire 30 API calls at once.
 const SEARCH_CHECK_CONCURRENCY = 6;
 
-function mapPost(item: any, apiBase: string): Post {
+function mapPost(item: any, apiBase: string, ratingOverride?: string): Post {
+  // Poster-corner badge (e.g. "7.5★"), only when CircleFTP's own data
+  // carries a rating. No rating in the API response means no badge,
+  // never an invented score.
+  const rating = ratingOverride ?? extractRating(item);
   return {
     title: item?.name || item?.title || "Unknown",
     link: String(item?.id ?? item?._id ?? item?.postId ?? ""),
     image: mediaUrl(item?.image || item?.imageSm, apiBase) || "",
+    ...(rating ? { cornerTag: `${rating}★` } : {}),
   };
 }
 
@@ -213,15 +218,20 @@ function looksNonVideo(item: any): boolean {
   return Boolean(type) && NON_VIDEO_TYPE.test(type) && !VIDEO_TYPE.test(type);
 }
 
-async function isVideoPost(
+// Search already fetches each result's metadata to drop non-videos, so
+// that same response is also where a rating can come from when the
+// list item itself has none. Latest/category rows do not pay for a
+// metadata call per poster; they only show a rating the list carries.
+async function checkVideoPost(
   item: any,
   providerContext: ProviderContext,
   signal?: AbortSignal
-): Promise<boolean> {
-  if (looksNonVideo(item)) return false;
+): Promise<{ keep: boolean; rating?: string }> {
+  const itemRating = extractRating(item);
+  if (looksNonVideo(item)) return { keep: false };
 
   const id = item?.id ?? item?._id ?? item?.postId;
-  if (id == null || id === "") return true;
+  if (id == null || id === "") return { keep: true, rating: itemRating };
 
   try {
     const { data } = await fetchApi(
@@ -230,29 +240,30 @@ async function isVideoPost(
       signal,
       6000
     );
-    if (looksNonVideo(data)) return false;
+    if (looksNonVideo(data)) return { keep: false };
+    const rating = itemRating ?? extractRating(data);
 
     const urls = contentUrls(data);
-    if (urls.some((url) => VIDEO_FILE.test(url))) return true;
+    if (urls.some((url) => VIDEO_FILE.test(url))) return { keep: true, rating };
     // Episodes/seasons only exist on series posts.
     if (
       Array.isArray(data?.content) &&
       data.content.some((season: any) => Array.isArray(season?.episodes))
     ) {
-      return true;
+      return { keep: true, rating };
     }
     if (urls.length > 0 && urls.every((url) => NON_VIDEO_FILE.test(url))) {
-      return false;
+      return { keep: false };
     }
     const type = typeof data?.type === "string" ? data.type : "";
-    if (type && VIDEO_TYPE.test(type)) return true;
+    if (type && VIDEO_TYPE.test(type)) return { keep: true, rating };
     // No evidence either way: keep it rather than blanking Search.
-    return true;
+    return { keep: true, rating };
   } catch (e) {
     // Vega cancelled: propagate. Any other metadata failure keeps the
     // result instead of hiding it.
     if (isAbortError(e, signal)) throw e;
-    return true;
+    return { keep: true, rating: itemRating };
   }
 }
 
@@ -329,11 +340,12 @@ export const getSearchPosts = async function ({
     const checks = await mapWithConcurrency(
       items,
       SEARCH_CHECK_CONCURRENCY,
-      (item) => isVideoPost(item, providerContext, signal)
+      (item) => checkVideoPost(item, providerContext, signal)
     );
     return items
-      .filter((_, index) => checks[index])
-      .map((item) => mapPost(item, base));
+      .map((item, index) => ({ item, check: checks[index] }))
+      .filter(({ check }) => check.keep)
+      .map(({ item, check }) => mapPost(item, base, check.rating));
   } catch (e) {
     if (isAbortError(e, signal)) throw e;
     console.error("CircleFTP getSearchPosts error:", e);

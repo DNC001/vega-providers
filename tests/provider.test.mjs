@@ -432,3 +432,98 @@ test("Latest queries exactly the catalog categories except Latest", async () => 
       .sort(),
   );
 });
+
+// Rating badge: only from CircleFTP's own data. List items carrying a
+// rating field (or a labelled rating in metaData) get a cornerTag like
+// "7.5★"; implausible values (0, a year, "PG-13") get no badge.
+test("getPosts shows a rating cornerTag only when the API carries one", async () => {
+  const posts = await getPosts({
+    filter: "6",
+    page: 1,
+    providerValue: "circleftp",
+    signal: undefined,
+    providerContext: contextWith({
+      posts: [
+        { id: 1, name: "Rated Number", image: "a.jpg", rating: 7.54 },
+        { id: 2, name: "Rated Text", image: "b.jpg", imdbRating: "8.2/10" },
+        { id: 3, name: "Rated Meta", image: "c.jpg", metaData: "IMDb Rating: 6.9" },
+        { id: 4, name: "No Rating", image: "d.jpg" },
+        { id: 5, name: "Zero Rating", image: "e.jpg", rating: 0 },
+        { id: 6, name: "Year As Rating", image: "f.jpg", rating: 2024 },
+        { id: 7, name: "Age Rating", image: "g.jpg", rating: "PG-13" },
+      ],
+    }),
+  });
+  assert.deepEqual(
+    posts.map((post) => post.cornerTag),
+    ["7.5★", "8.2★", "6.9★", undefined, undefined, undefined, undefined],
+  );
+});
+
+// Search already fetches metadata per result, so a rating that only
+// exists on the metadata response still reaches the poster badge.
+test("getSearchPosts takes the rating from the metadata check", async () => {
+  const providerContext = {
+    axios: {
+      get: async (url) => {
+        if (new URL(url).searchParams.has("searchTerm")) {
+          return {
+            data: {
+              posts: [
+                { id: 1, name: "Meta Rated", image: "a.jpg" },
+                { id: 2, name: "List Rated", image: "b.jpg", rating: 9 },
+              ],
+            },
+          };
+        }
+        const id = new URL(url).pathname.split("/").pop();
+        return {
+          data: {
+            type: "singleVideo",
+            content: "http://example.test/movie.mkv",
+            metaData: id === "1" ? "Rating: 7.1/10" : "Rating: 1.0/10",
+          },
+        };
+      },
+    },
+  };
+  const posts = await getSearchPosts({
+    searchQuery: "Rated",
+    page: 1,
+    providerValue: "circleftp",
+    signal: undefined,
+    providerContext,
+  });
+  // List rating wins over the metadata one; metadata fills the gap.
+  assert.deepEqual(
+    posts.map((post) => post.cornerTag),
+    ["7.1★", "9.0★"],
+  );
+});
+
+test("getMeta returns rating and imdbId when the API carries them", async () => {
+  const meta = await getMeta({
+    link: "42",
+    providerContext: contextWith({
+      name: "Example Movie",
+      image: "/poster.jpg",
+      type: "singleVideo",
+      content: "http://example.test/movie.mkv",
+      imdb_id: "tt1234567",
+      metaData: "IMDb: 8.4",
+    }),
+  });
+  assert.equal(meta.rating, "8.4");
+  assert.equal(meta.imdbId, "tt1234567");
+
+  const unrated = await getMeta({
+    link: "43",
+    providerContext: contextWith({
+      name: "Unrated Movie",
+      type: "singleVideo",
+      content: "http://example.test/movie.mkv",
+    }),
+  });
+  assert.equal(unrated.rating, undefined);
+  assert.equal(unrated.imdbId, "");
+});
